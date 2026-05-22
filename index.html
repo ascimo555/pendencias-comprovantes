@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard | Comprovantes Pendentes</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@200;400;600;800&display=swap');
+        
+        body { 
+            font-family: 'Plus Jakarta Sans', sans-serif; 
+            background-color: #f1f5f9; 
+            color: #1e293b; 
+        }
+
+        .card { 
+            background: white; 
+            border-radius: 1.5rem; 
+            border: 1px solid #e2e8f0; 
+            transition: all 0.3s ease; 
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+        }
+
+        .title-light { font-weight: 200; letter-spacing: -1px; color: #1e293b; }
+        .title-bold { font-weight: 800; text-transform: uppercase; font-style: italic; color: #4f46e5; }
+        .kpi-value { font-weight: 800; letter-spacing: -2px; }
+        
+        th {
+            font-weight: 700;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 0.5px;
+        }
+
+        /* Custom Scrollbar */
+        .overflow-x-auto::-webkit-scrollbar { height: 6px; width: 6px; }
+        .overflow-x-auto::-webkit-scrollbar-track { background: #f1f5f9; }
+        .overflow-x-auto::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div class="max-w-7xl mx-auto">
+        
+        <header class="flex flex-col md:flex-row justify-between items-center mb-8 gap-6 bg-white p-8 rounded-[2.5rem] shadow-sm border border-slate-100">
+            <div>
+                <h1 class="text-4xl leading-tight">
+                    <span class="title-light">Gestão de</span> <span class="title-bold">Comprovantes</span>
+                </h1>
+                <p id="statusFile" class="text-slate-400 text-sm mt-1 font-medium italic">
+                    Aguardando carregamento de dados...
+                </p>
+            </div>
+            
+            <div class="flex flex-wrap gap-3 items-center">
+                <button id="btnExport" onclick="exportHtmlWithData()" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-4 rounded-2xl shadow-xl transition-all font-bold flex items-center gap-2 transform hover:scale-105">
+                    <i class="fas fa-save"></i> <span>💾 Guardar Base no Ficheiro</span>
+                </button>
+
+                <label class="bg-indigo-600 hover:bg-indigo-700 text-white px-8 py-4 rounded-2xl shadow-xl cursor-pointer transition-all font-bold flex items-center gap-3 transform hover:scale-105">
+                    <i class="fas fa-file-upload"></i> SUBIR EXCEL / CSV
+                    <input type="file" id="excelInput" class="hidden" accept=".xlsx, .xls, .csv">
+                </label>
+            </div>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
+            <div class="card p-5 border-t-4 border-indigo-500 shadow-sm">
+                <p class="text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest italic">Filtrar Regional</p>
+                <select id="selReg" onchange="filterData()" class="w-full p-2.5 bg-slate-50 rounded-xl font-bold outline-none text-slate-700"></select>
+            </div>
+            <div class="card p-5 border-t-4 border-blue-500 shadow-sm">
+                <p class="text-[10px] font-black text-slate-400 uppercase mb-2 tracking-widest italic">Filtrar Loja / Unidade</p>
+                <select id="selLoja" onchange="filterData()" class="w-full p-2.5 bg-slate-50 rounded-xl font-bold outline-none text-slate-700" disabled>
+                    <option>Selecione uma Regional primeiro</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+            <div class="card p-6 shadow-sm border-l-8 border-indigo-600">
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Total Pendente</p>
+                <h2 id="kpiTotal" class="text-5xl kpi-value text-slate-800">0</h2>
+            </div>
+            <div class="card p-6 shadow-sm border-l-8 border-rose-600">
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Maior Atraso</p>
+                <h2 id="kpiMaiorAtraso" class="text-5xl kpi-value text-rose-600">0 <span class="text-lg font-normal text-slate-400">dias</span></h2>
+            </div>
+            <div class="card p-6 shadow-sm border-l-8 border-amber-500">
+                <p class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Origem dos Dados</p>
+                <h2 id="kpiOrigem" class="text-sm font-extrabold text-slate-600 mt-2 uppercase leading-tight">Nenhum arquivo carregado</h2>
+            </div>
+        </div>
+
+        <div class="card p-8 shadow-sm mb-8">
+            <div class="flex justify-between items-center mb-6 border-b pb-4">
+                <h3 class="font-black text-slate-800 uppercase text-[10px] tracking-widest italic">Volume de Pendências por Visão</h3>
+            </div>
+            <div class="h-[350px]">
+                <canvas id="mainChart"></canvas>
+            </div>
+        </div>
+
+        <div class="card shadow-sm overflow-hidden">
+            <div class="p-6 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
+                <h3 class="font-black text-slate-800 uppercase text-[10px] tracking-widest italic">Lista Detalhada de Pendências</h3>
+                <span id="tableCount" class="bg-indigo-50 text-indigo-700 text-xs font-bold px-3 py-1 rounded-full border border-indigo-100">0 registos</span>
+            </div>
+            <div class="overflow-x-auto max-h-[450px]">
+                <table class="w-full text-left border-collapse">
+                    <thead class="bg-slate-50 text-slate-500 border-b border-slate-100 sticky top-0 bg-white z-10">
+                        <tr>
+                            <th class="px-6 py-4">Regional</th>
+                            <th class="px-6 py-4">Loja</th>
+                            <th class="px-6 py-4">Fornecedor / Emitente</th>
+                            <th class="px-6 py-4 text-right">Atraso</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody" class="divide-y divide-slate-100 font-medium text-slate-700 text-sm">
+                        <tr>
+                            <td colspan="4" class="text-center py-12 text-slate-400 font-normal">Suba uma planilha para visualizar a lista detalhada.</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // LOCAL DE INJEÇÃO AUTOMÁTICA DOS DADOS (Não apagar a linha abaixo)
+        /*DATA_PLACEHOLDER*/ let db = [];
+
+        let myChart;
+        const colorPalette = ['#6366f1', '#f43f5e', '#10b981', '#f59e0b', '#8b5cf6', '#06b6d4', '#fb923c'];
+
+        window.onload = function() {
+            // Se o arquivo já possuir dados injetados nativamente, carrega-os imediatamente
+            if (db && db.length > 0) {
+                document.getElementById('statusFile').innerHTML = `<span class="text-emerald-600 font-bold"><i class="fas fa-lock"></i> Base de dados integrada ao ficheiro</span>`;
+                document.getElementById('kpiOrigem').innerHTML = `BASE EMBUTIDA<br><span class="text-xs font-normal text-slate-400">Pronto para distribuição</span>`;
+                document.getElementById('btnExport').classList.remove('hidden');
+                initDashboardComponents();
+            }
+        };
+
+        // Escuta o upload do arquivo Excel ou CSV
+        document.getElementById('excelInput').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            document.getElementById('statusFile').innerHTML = `<i class="fas fa-spinner fa-spin"></i> A processar arquivo local...`;
+
+            const reader = new FileReader();
+            
+            if (file.name.endsWith('.csv')) {
+                reader.onload = function(evt) {
+                    parseCSV(evt.target.result, file.name);
+                };
+                reader.readAsText(file, 'UTF-8');
+            } else {
+                reader.onload = function(evt) {
+                    const data = evt.target.result;
+                    const workbook = XLSX.read(data, { type: 'binary' });
+                    // Busca preferencialmente a aba de pendências, senão pega a primeira
+                    const sheetName = workbook.SheetNames.find(n => n.includes("Pendentes")) || workbook.SheetNames[0];
+                    const json = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName]);
+
+                    db = json.map(row => {
+                        const r = {};
+                        for (let key in row) {
+                            const normKey = key.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+                            r[normKey] = row[key];
+                        }
+                        return r;
+                    }).filter(r => r.Regional && r.Regional !== "#N/A");
+
+                    handleDataLoaded(`FICHEIRO EXCEL<br><span class="text-xs font-normal text-slate-400">${file.name}</span>`);
+                };
+                reader.readAsBinaryString(file);
+            }
+        });
+
+        function parseCSV(text, fileName) {
+            const lines = text.split(/\r?\n/);
+            if(lines.length === 0) return;
+
+            const separator = lines[0].includes(';') ? ';' : ',';
+            const headers = lines[0].split(separator).map(h => h.replace(/^"|"$/g, '').trim().normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+            
+            db = [];
+            for (let i = 1; i < lines.length; i++) {
+                if (!lines[i]) continue;
+                let currentline = lines[i].split(new RegExp(`${separator}(?=(?:(?:[^"]*"){2})*[^"]*$)`));
+
+                if (currentline.length < headers.length) continue;
+
+                let obj = {};
+                headers.forEach((header, j) => {
+                    let val = currentline[j] ? currentline[j].replace(/^"|"$/g, '').trim() : "";
+                    obj[header] = val;
+                });
+
+                if (obj.Regional && obj.Regional !== "#N/A") {
+                    db.push(obj);
+                }
+            }
+            handleDataLoaded(`FICHEIRO CSV<br><span class="text-xs font-normal text-slate-400">${fileName}</span>`);
+        }
+
+        function handleDataLoaded(origemText) {
+            document.getElementById('statusFile').innerHTML = `<span class="text-indigo-600 font-bold"><i class="fas fa-check-circle"></i> Dados carregados com sucesso!</span>`;
+            document.getElementById('kpiOrigem').innerHTML = origemText;
+            // Exibe o botão para salvar a versão congelada
+            document.getElementById('btnExport').classList.remove('hidden');
+            initDashboardComponents();
+        }
+
+        function initDashboardComponents() {
+            populateFilters();
+            filterData();
+        }
+
+        function populateFilters() {
+            const regSel = document.getElementById('selReg');
+            const currentRegVal = regSel.value;
+            const regs = [...new Set(db.map(r => r.Regional))].sort();
+            
+            regSel.innerHTML = '<option value="TODAS">🌍 Todas as Regionais</option>';
+            regs.forEach(r => regSel.add(new Option(r, r)));
+
+            if (currentRegVal && regs.includes(currentRegVal)) {
+                regSel.value = currentRegVal;
+            }
+        }
+
+        function filterData() {
+            const reg = document.getElementById('selReg').value;
+            const lojaSel = document.getElementById('selLoja');
+            let filtered = db;
+
+            if (reg !== "TODAS") {
+                filtered = db.filter(r => r.Regional === reg);
+                const lojas = [...new Set(filtered.map(r => r.Loja || r.Centro))].sort();
+                
+                const currentLojaVal = lojaSel.value;
+                lojaSel.innerHTML = '<option value="TODAS">🏢 Todas as Lojas</option>';
+                lojas.forEach(l => lojaSel.add(new Option(l, l)));
+                lojaSel.disabled = false;
+
+                if(lojas.includes(currentLojaVal)) {
+                    lojaSel.value = currentLojaVal;
+                }
+            } else {
+                lojaSel.innerHTML = '<option value="TODAS">Selecione uma Regional primeiro</option>';
+                lojaSel.disabled = true;
+                lojaSel.value = "TODAS";
+            }
+
+            if (lojaSel.value !== "TODAS" && lojaSel.value !== "") {
+                filtered = filtered.filter(r => (r.Loja || r.Centro) === lojaSel.value);
+            }
+
+            updateDashboard(filtered, reg, lojaSel.value);
+        }
+
+        function updateDashboard(data, regVal, lojaVal) {
+            document.getElementById('kpiTotal').innerText = data.length.toLocaleString();
+            document.getElementById('tableCount').innerText = `${data.length} registos`;
+            
+            const atrasos = data.map(r => Math.abs(parseInt(r['Dias sem comprovante'])) || 0);
+            const maxAtraso = atrasos.length > 0 ? Math.max(...atrasos) : 0;
+            document.getElementById('kpiMaiorAtraso').innerHTML = `${maxAtraso} <span class="text-lg font-normal text-slate-400">dias</span>`;
+
+            const tbody = document.getElementById('tableBody');
+            if(data.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="4" class="text-center py-12 text-slate-400 font-normal">Nenhum registo pendente encontrado para esta seleção.</td></tr>`;
+            } else {
+                tbody.innerHTML = data.map(r => {
+                    const diasNum = Math.abs(parseInt(r['Dias sem comprovante'])) || 0;
+                    return `
+                        <tr class="hover:bg-slate-50/60 transition-colors">
+                            <td class="px-6 py-4 font-bold text-slate-500">${r.Regional}</td>
+                            <td class="px-6 py-4 text-slate-900 font-semibold">${r.Loja}</td>
+                            <td class="px-6 py-4 text-slate-600 max-w-xs truncate">${r['Nome do Emitente'] || r.Fornecedor || '-'}</td>
+                            <td class="px-6 py-4 text-right">
+                                <span class="font-black ${diasNum > 20 ? 'text-rose-600' : 'text-slate-400'}">
+                                    ${diasNum} dias
+                                </span>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+
+            let labels = [];
+            let values = [];
+
+            if (regVal === "TODAS") {
+                const counts = {};
+                db.forEach(r => counts[r.Regional] = (counts[r.Regional] || 0) + 1);
+                labels = Object.keys(counts);
+                values = Object.values(counts);
+            } else {
+                const counts = {};
+                data.forEach(r => { const key = r.Loja || r.Centro; counts[key] = (counts[key] || 0) + 1; });
+                labels = Object.keys(counts);
+                values = Object.values(counts);
+            }
+
+            renderChart(labels, values);
+        }
+
+        function renderChart(labels, values) {
+            const ctx = document.getElementById('mainChart').getContext('2d');
+            if(myChart) myChart.destroy();
+            const colors = labels.map((_, i) => colorPalette[i % colorPalette.length]);
+            
+            myChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels.map(l => l.length > 25 ? l.substring(0,25)+'...' : l),
+                    datasets: [{ data: values, backgroundColor: colors, borderRadius: 12, barThickness: labels.length > 15 ? 15 : 40 }]
+                },
+                options: { 
+                    responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: { 
+                        y: { beginAtZero: true, grid: { color: '#f1f5f9' }, border: {display: false} },
+                        x: { grid: { display: false }, border: {display: false}, ticks: { font: { weight: 'bold', size: 10, family: 'Plus Jakarta Sans' } } }
+                    }
+                }
+            });
+        }
+
+        // ENGENHARIA CRÍTICA: GERA UM NOVO ARQUIVO HTML COM OS DADOS CRISTALIZADOS
+        function exportHtmlWithData() {
+            if (!db || db.length === 0) return;
+            
+            // Obtém o código HTML completo da página atual
+            const currentHtml = document.documentElement.outerHTML;
+            
+            // Injeta a base atualizada na linha do placeholder de dados
+            const dataInjectedString = `/*DATA_PLACEHOLDER*/ db = ${JSON.stringify(db)};`;
+            
+            // Substitui a estrutura antiga pela nova contendo os dados estáticos
+            const finalHtmlContent = currentHtml.replace(/\/\*DATA_PLACEHOLDER\*\/[\s\S]*?let db\s*=\s*\[\];/, dataInjectedString);
+            
+            // Cria e força o download do novo arquivo .html pronto para envio
+            const blob = new Blob([finalHtmlContent], { type: 'text/html;charset=utf-8' });
+            const tempLink = document.createElement('a');
+            tempLink.href = URL.createObjectURL(blob);
+            tempLink.download = 'Painel_Comprovantes_Atualizado.html';
+            document.body.appendChild(tempLink);
+            tempLink.click();
+            document.body.removeChild(tempLink);
+        }
+    </script>
+</body>
+</html>
